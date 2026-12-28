@@ -28,17 +28,17 @@
   </div>
 </main>
 <main id="day" class="screen" hidden>
-  <header class="bar"><button class="chip" id="day-back"><svg viewBox="0 0 9 16" aria-hidden="true"><path d="M8 1L1 8l7 7"/></svg>Home</button></header>
+  <header class="bar"><button class="chip" id="day-back"><svg viewBox="0 0 9 16" aria-hidden="true"><path d="M8 1L1 8l7 7"/></svg>Home</button><button class="chip" id="day-edit">Edit</button></header>
   <div class="scroll" id="day-scroll"><h1 id="day-name"></h1><p class="about"><b id="day-date"></b><span id="day-groups"></span></p><div id="day-body"></div></div>
 </main>
 <main id="log" class="screen" hidden>
-  <header class="bar"><button class="chip" id="back"><svg viewBox="0 0 9 16" aria-hidden="true"><path d="M8 1L1 8l7 7"/></svg><span id="back-to"></span></button><span id="points"></span><button class="chip" id="add-set">Add set</button></header>
+  <header class="bar"><button class="chip" id="back"><svg viewBox="0 0 9 16" aria-hidden="true"><path d="M8 1L1 8l7 7"/></svg><span id="back-to"></span></button><span id="points"></span><button class="chip" id="bodyweight" hidden>Bodyweight</button></header>
   <div class="scroll" id="log-body"><h2 id="ex-name"></h2><p class="last" id="ex-last"></p><div class="panel" id="sets"></div></div>
   <button class="next" id="next"></button>
 </main>
 <main id="four" class="screen" hidden>
   <header class="bar"><button class="chip" id="four-back"><svg viewBox="0 0 9 16" aria-hidden="true"><path d="M8 1L1 8l7 7"/></svg>Home</button></header>
-  <div class="scroll" id="four-body"><h1 id="four-week"></h1><p class="about"><b id="four-dates"></b><span>Hit 8 reps on every set, then add weight.</span></p><div id="four-list"></div><button class="rank" id="rank"><span><b id="rank-level"></b><span id="rank-next"></span></span><span class="track"><i id="rank-was"></i><i id="rank-now"></i></span></button></div>
+  <div class="scroll" id="four-body"><h1 id="four-week"></h1><p class="about"><b id="four-dates"></b><span>Hit 8 reps on both sets, then add weight.</span></p><div id="four-list"></div><button class="rank" id="rank"><span><b id="rank-level"></b><span id="rank-next"></span></span><span class="track"><i id="rank-was"></i><i id="rank-now"></i></span></button></div>
 </main>
 <main id="past" class="screen" hidden>
   <header class="bar"><button class="chip" id="past-back"><svg viewBox="0 0 9 16" aria-hidden="true"><path d="M8 1L1 8l7 7"/></svg>Home</button></header>
@@ -51,7 +51,7 @@
 </main>
 <dialog id="backup" aria-labelledby="backup-t">
   <h2 id="backup-t" tabindex="-1" autofocus>Backup</h2>
-  <p>Your workouts are stored only on this phone. If you delete the app, they go with it.</p>
+  <p>Your workouts and exercises are stored only on this phone. If you delete the app, they go with it.</p>
   <p id="backup-when" role="status"></p>
   <button class="next" id="do-backup">Save a backup</button>
   <button class="chip wide" id="do-restore">Restore a backup</button>
@@ -63,6 +63,15 @@
   <p id="level-next"></p>
   <dl><dt>Each set</dt><dd>10</dd><dt>Beating last time</dt><dd>50</dd><dt>Finishing the workout</dt><dd>100</dd></dl>
   <button class="next" id="close-level">Close</button>
+</dialog>
+<dialog id="edit" aria-labelledby="edit-t">
+  <h2 id="edit-t" tabindex="-1" autofocus></h2>
+  <input class="name" id="edit-name" type="text" autocomplete="off" autocapitalize="sentences" autocorrect="off" spellcheck="false" enterkeyhint="done">
+  <div class="kinds" id="edit-kinds" role="group" aria-label="How it’s logged"></div>
+  <p id="edit-note" role="status"></p>
+  <button class="next" id="edit-save"></button>
+  <button class="chip wide" id="edit-remove">Remove from this day</button>
+  <button class="text" id="edit-close"></button>
 </dialog>
 <div id="toast" role="status" hidden></div>
 <script src="app.js"></script>

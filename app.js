@@ -1,12 +1,12 @@
 'use strict';
 {
-// ---------- the plan, Monday first. To add a day, fill in its `ex` list.
-// kg: false means the exercise is logged as reps only.
+// ---------- the starting plan, Monday first. Days edited in the app are saved on the phone and replace these.
+// kg() is logged as weight and reps, reps() as reps only, and bw() as bodyweight, plus any weight added.
 // GOAL: this many reps on every set means the weight is ready to go up.
-const SETS = 3, GOAL = 8, KEY = 'workout-v1';
-const kg = n => ({ n, kg: true }), reps = n => ({ n, kg: false });
+const SETS = 2, GOAL = 8, KEY = 'workout-v1';
+const kg = n => ({ n, kg: true, bw: false }), reps = n => ({ n, kg: false, bw: false }), bw = n => ({ n, kg: true, bw: true });
 const PLAN = [
-  { d: 'Monday', g: 'Chest, shoulders, biceps, abs', ex: [kg('Incline DB press'), kg('Machine chest fly'), kg('DB overhead press'), kg('DB lateral raise'), kg('DB incline curl'), kg('Hammer curl'), reps('Leg raise'), reps('Crunch')] },
+  { d: 'Monday', g: 'Chest, shoulders, biceps, abs', ex: [kg('Incline DB press'), kg('Machine chest fly'), kg('DB overhead press'), kg('DB lateral raise'), kg('DB incline curl'), kg('Hammer curl'), reps('Leg raise'), kg('Crunch')] },
   { d: 'Tuesday', g: 'Back, triceps, lower back', ex: [] },
   { d: 'Wednesday', g: 'Legs, biceps, abs', ex: [] },
   { d: 'Thursday', g: 'Shoulders, triceps, lower back', ex: [] },
@@ -15,8 +15,12 @@ const PLAN = [
   { d: 'Sunday', g: 'Rest day', ex: [], rest: true },
 ];
 const $ = id => document.getElementById(id);
+const today = () => (new Date().getDay() + 6) % 7;
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const idFor = day => { const d = new Date(); return ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() - today())) + '/' + day; };
 
-// ---------- storage: { workouts: { "<Monday's date>/<day>": { day, at, ex: { name: [{ w, r }] } } }, backup }
+// ---------- storage: { workouts: { "<Monday's date>/<day>": { day, at, ex: { name: [{ w, r }] } } }, backup }. Weight '0' is bodyweight, '' is none given.
 const clean = (v, whole) => {
   let s = String(v ?? '').replace(',', '.').replace(whole ? /\D/g : /[^\d.]/g, '');
   if (!whole) { const [a, ...b] = s.split('.'); s = b.length ? a + '.' + b.join('').slice(0, 2) : a; }
@@ -33,8 +37,19 @@ const tidy = raw => {
   }
   return out;
 };
-let S = { workouts: {}, backup: 0, level: 0 };
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) S = { workouts: tidy(s.workouts), backup: Number(s.backup) || 0, level: Number(s.level) || 0 }; } catch {}
+const NAME = 32, neat = v => String(v ?? '').replace(/\s+/g, ' ').trim(), usable = n => n && !(n in {});
+const dayOf = p => ({ g: p.g, ex: p.ex.map(({ n, kg, bw }) => ({ n, kg, bw })) }), START = PLAN.map(p => JSON.stringify(dayOf(p)));
+const tidyPlan = raw => { // only the days changed in the app: { "<day>": { g, ex } }
+  const out = {};
+  for (let i = 0; i < 7; i++) {
+    const p = raw?.[i], had = new Set(); if (PLAN[i].rest || !Array.isArray(p?.ex)) continue;
+    out[i] = { g: neat(p.g).slice(0, 48), ex: p.ex.slice(0, 30).map(e => ({ n: neat(e?.n).slice(0, 80), kg: e?.kg !== false, bw: e?.bw === true })).filter(e => usable(e.n) && !had.has(e.n.toLowerCase()) && had.add(e.n.toLowerCase())) };
+  }
+  return out;
+};
+const usePlan = plan => { for (const [i, p] of Object.entries(plan)) Object.assign(PLAN[i], p); };
+let S = { workouts: {}, backup: 0, level: 0, plan: {} };
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) { usePlan(tidyPlan(s.plan)); S = { workouts: tidy(s.workouts), backup: Number(s.backup) || 0, level: Number(s.level) || 0, plan: tidyPlan(s.plan) }; } } catch {}
 let asked = false;
 function keep() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Couldn’t save. Check your phone’s free storage.'); return false; }
@@ -43,20 +58,21 @@ function keep() {
 }
 
 // ---------- reading the log
-const today = () => (new Date().getDay() + 6) % 7;
-const pad = n => String(n).padStart(2, '0');
-const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const idFor = day => { const d = new Date(); return ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() - today())) + '/' + day; };
+function settle() { // whether this week's workouts are finished, going by the plan as it is now
+  PLAN.forEach((p, i) => { const w = S.workouts[idFor(i)]; if (w) w.all = p.ex.length > 0 && p.ex.every(e => (w.ex[e.n] ?? []).filter(did).length >= SETS); });
+}
 const num = v => parseFloat(v) || 0;
 const did = s => num(s?.r) > 0;
+settle();
 const setsOf = n => S.workouts[wid]?.ex[n] ?? [];
 const finished = n => setsOf(n).filter(did).length >= SETS;
 const lastOf = n => Object.entries(S.workouts).filter(([id, w]) => id < wid && w.ex[n]?.some(did)).sort((a, b) => a[0] < b[0] ? 1 : -1)[0]?.[1].ex[n].filter(did) ?? [];
 const best = sets => sets.filter(did).sort((a, b) => num(b.w) - num(a.w) || num(b.r) - num(a.r))[0];
-const ready = sets => sets.length >= SETS && sets.every(s => num(s.w) > 0 && num(s.r) >= GOAL);
+const ready = (sets, e) => sets.length >= SETS && sets.every(s => (e.bw || num(s.w) > 0) && num(s.r) >= GOAL);
+const isBw = n => PLAN.some(p => p.ex.some(e => e.bw && e.n === n));
 const show = v => String(+(+v).toFixed(2));
 function gain(now, then, unit) { // what you beat last time by, if you did
-  if (!did(now) || !did(then)) return null;
+  if (!did(now) || !did(then) || !now.w !== !then.w) return null; // a weight against no weight isn't a fair comparison
   const w = num(now.w) - num(then.w), r = num(now.r) - num(then.r);
   if (w > 0) return { on: 'w', t: '+' + show(w) + (unit ? ' kg' : '') };
   if (w === 0 && r > 0) return { on: 'r', t: '+' + r + (unit ? r === 1 ? ' rep' : ' reps' : '') };
@@ -66,7 +82,8 @@ function gain(now, then, unit) { // what you beat last time by, if you did
 // ---------- drawing
 const h = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
 const arrow = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 8 14'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', 'M1 1l6 6-6 6'); s.append(p); return s; };
-const score = s => num(s.w) ? h('span', '', show(s.w), h('span', 'x', '×'), show(s.r)) : h('span', '', show(s.r));
+const load = (w, n) => isBw(n) ? num(w) ? 'BW+' + show(w) : 'BW' : num(w) ? show(w) : '';
+const score = (s, n) => { const w = load(s.w, n); return w ? h('span', '', w, h('span', 'x', '×'), show(s.r)) : h('span', '', show(s.r)); };
 let day = today(), wid = idFor(day), seen = ymd(new Date()), at = -1; // at: the open exercise, or -1
 
 function tint(full) {
@@ -76,20 +93,22 @@ function tint(full) {
 function screen(id) { for (const s of ['home', 'day', 'log', 'four', 'past', 'install']) $(s).hidden = s !== id; }
 
 function drawDay() {
-  const p = PLAN[day], all = p.ex.length > 0 && p.ex.every(e => finished(e.n));
+  const p = PLAN[day], all = !editing && p.ex.length > 0 && p.ex.every(e => finished(e.n));
   $('day-name').textContent = p.d; $('day-date').textContent = dated(dateOf(day), { day: 'numeric', month: 'long' }); $('day-groups').textContent = p.g;
   $('day').classList.toggle('full', all); tint(all);
+  $('day-edit').textContent = editing ? 'Done' : 'Edit';
+  if (editing) return drawEdit();
   const runs = [];
   p.ex.forEach((e, i) => {
     const sets = setsOf(e.n), n = sets.filter(did).length, ok = finished(e.n), top = best(sets), g = ok && gain(top, best(lastOf(e.n)), true);
-    const row = h('button', 'row', h('span', '', e.n), ok ? h('span', 'val', g ? h('span', 'gain', g.t) : null, score(top)) : h('span', 'val', n ? h('i', '', `${n} of ${SETS} sets`) : e.kg && ready(lastOf(e.n)) ? h('i', '', 'Add weight') : null, arrow()));
+    const row = h('button', 'row', h('span', '', e.n), ok ? h('span', 'val', g ? h('span', 'gain', g.t) : null, score(top, e.n)) : h('span', 'val', n ? h('i', '', `${n} of ${SETS} sets`) : e.kg && ready(lastOf(e.n), e) ? h('i', '', 'Add weight') : null, arrow()));
     row.onclick = () => open(i);
     if (runs.at(-1)?.ok !== ok) runs.push({ ok, el: h('div', ok ? 'run done' : 'run') });
     runs.at(-1).el.append(row);
   });
   const panel = h('div', 'panel', ...runs.map(r => r.el));
   panel.style.setProperty('--n', p.ex.length || 1);
-  if (!p.ex.length) panel.append(h('p', 'empty', h('b', '', 'No exercises yet'), `${p.d}’s exercises still need to be added.`));
+  if (!p.ex.length) { const b = h('button', 'next', 'Add exercise'); b.onclick = () => openEdit('add'); panel.append(h('p', 'empty', h('b', '', 'No exercises yet'), `Add what you do on ${p.d}s.`), b); }
   $('day-body').replaceChildren(panel);
   if (all) levelUp();
   for (const name of panel.querySelectorAll('.row > span:first-child')) { // never cut a name short: drop the badge's unit, then shrink
@@ -127,22 +146,21 @@ function field(k, i) {
   input.onfocus = () => { document.body.classList.add('typing'); fit(); paint(); input.setSelectionRange(0, 99); };
   input.onblur = () => setTimeout(() => { if (!document.activeElement?.closest?.('#sets')) { document.body.classList.remove('typing'); fit(); } if (at >= 0) paint(); });
   input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); next(); } };
-  return { box, input, ghost, badge };
+  return { box, input, ghost, badge, unit };
 }
 function rowAt(i) {
   if (!rows[i]) { const w = field('w', i), r = field('r', i); rows[i] = { w, r, el: h('div', 'set', h('b', '', String(i + 1)), w.box, r.box) }; $('sets').append(rows[i].el); }
   return rows[i];
 }
 const cur = () => PLAN[day].ex[at];
-const count = () => Math.max(SETS, setsOf(cur().n).length, extra, Math.min(lastOf(cur().n).length, 10));
-let extra = 0;
+const count = () => Math.max(SETS, setsOf(cur().n).length);
 
 // The grey number: what you did last time, moved along if you changed the weight today.
 function hint(i, k) {
   const L = lastOf(cur().n), T = setsOf(cur().n), prev = T[i - 1];
   if (k === 'r') return L[i]?.r ?? '';
-  if (i && num(prev?.w) && (!L[i] || L[i].w === L[i - 1]?.w)) return prev.w;
-  return L[i]?.w ?? '';
+  if (i && prev?.w && (!L[i] || L[i].w === L[i - 1]?.w)) return prev.w;
+  return L[i]?.w || (cur().bw ? '0' : '');
 }
 function paint() {
   const e = cur(), T = setsOf(e.n), L = lastOf(e.n), n = count();
@@ -151,10 +169,10 @@ function paint() {
     row.el.hidden = i >= n; row.el.classList.toggle('bw', !e.kg); row.w.box.hidden = !e.kg;
     if (i >= n) continue;
     for (const k of ['w', 'r']) {
-      const f = row[k], v = s[k], on = document.activeElement === f.input, p = hint(i, k) || (on ? '' : '–');
+      const f = row[k], as = v => k === 'w' && e.bw && v && !num(v) ? 'BW' : v, v = as(s[k]), on = document.activeElement === f.input, p = as(hint(i, k)) || (on ? '' : '–');
       if (f.input.value !== v) f.input.value = v;
-      f.input.placeholder = p; f.ghost.textContent = v || p || ' ';
-      f.input.setAttribute('aria-label', `Set ${i + 1}, ${k === 'w' ? 'weight in kg' : 'reps'}`);
+      f.unit.hidden = (v || p) === 'BW'; f.input.placeholder = p; f.ghost.textContent = v || p || ' ';
+      f.input.setAttribute('aria-label', `Set ${i + 1}, ${k === 'w' ? e.bw ? 'added weight in kg, or bodyweight' : 'weight in kg' : 'reps'}`);
       f.box.classList.toggle('long', (v || p).length > 3); f.box.classList.toggle('longer', (v || p).length > 4); f.box.classList.toggle('none', !v && p === '–');
       f.badge.textContent = g?.on === k ? g.t : ''; f.badge.hidden = g?.on !== k;
     }
@@ -165,8 +183,8 @@ function paint() {
 }
 function drawLog() {
   const e = cur(), L = lastOf(e.n);
-  $('back-to').textContent = PLAN[day].d; $('ex-name').textContent = e.n;
-  $('ex-last').replaceChildren(...L.length ? [h('span', '', 'Last time'), ...L.map(score)] : ['First time logging this']);
+  $('back-to').textContent = PLAN[day].d; $('ex-name').textContent = e.n; $('bodyweight').hidden = !e.bw;
+  $('ex-last').replaceChildren(...L.length ? [h('span', '', 'Last time'), ...L.map(s => score(s, e.n))] : ['First time logging this']);
   $('log-body').scrollTop = 0; paint();
 }
 
@@ -177,8 +195,7 @@ function put(i, k, v) {
   while (sets.length <= i) sets.push({ w: '', r: '' });
   sets[i][k] = v;
   if (k === 'r' && v && cur().kg && !sets[i].w) sets[i].w = hint(i, 'w'); // reps typed straight away: keep the grey weight
-  w.all = PLAN[day].ex.every(e => finished(e.n));
-  keep();
+  settle(); keep();
 }
 function type(i, k, input) {
   const v = clean(input.value, k === 'r');
@@ -202,7 +219,7 @@ function next() {
   }
   const to = following();
   if (to < 0) { document.activeElement?.blur(); history.back(); return; }
-  trim(); at = to; extra = 0; history.replaceState({ s: 'log', day, at }, ''); drawLog(); const o = firstOpen(); if (o) go(...o);
+  trim(); at = to; history.replaceState({ s: 'log', day, at }, ''); drawLog(); const o = firstOpen(); if (o) go(...o);
 }
 function trim() { // drop sets that were added but never filled in
   const sets = S.workouts[wid]?.ex[cur().n]; if (!sets) return;
@@ -215,14 +232,16 @@ function trim() { // drop sets that were added but never filled in
 // ---------- moving between screens
 function route(to) { // to: { s: 'day' | 'log' | 'four' | 'past', day, at }, or nothing for home
   if (at >= 0) { trim(); document.activeElement?.blur(); at = -1; }
-  const s = to?.s ?? 'home';
+  if ($('edit').open) $('edit').close();
+  editing = false;
+  const s = to?.s === 'log' && !PLAN[to.day].ex[to.at] ? 'day' : to?.s ?? 'home';
   if (s === 'day' || s === 'log') { day = to.day; wid = idFor(day); }
   screen(s);
   if (s === 'home') drawHome();
   else if (s === 'day') { drawDay(); $('day-scroll').scrollTop = 0; }
   else if (s === 'four') { tint(false); drawFour(); $('four-body').scrollTop = 0; }
   else if (s === 'past') { tint(false); filter(''); }
-  else { at = to.at; extra = 0; shownPts = standing().now; tint(false); drawLog(); }
+  else { at = to.at; shownPts = standing().now; tint(false); drawLog(); }
 }
 function open(i) {
   history.pushState({ s: 'log', day, at: i }, ''); route(history.state);
@@ -231,9 +250,9 @@ function open(i) {
 addEventListener('popstate', e => route(e.state));
 $('day-back').onclick = () => history.back();
 $('back').onclick = () => history.back();
-$('add-set').onclick = () => { extra = Math.min(count() + 1, 20); paint(); go(extra - 1, cur().kg ? 'w' : 'r'); };
+$('bodyweight').onclick = () => { const i = focused()?.i ?? firstOpen()?.[0] ?? 0; put(i, 'w', '0'); go(i, 'r'); paint(); }; // no added weight on this set
 $('next').onclick = next;
-for (const b of ['next', 'add-set']) $(b).addEventListener('mousedown', e => e.preventDefault()); // don't drop the keypad
+for (const b of ['next', 'bodyweight']) $(b).addEventListener('mousedown', e => e.preventDefault()); // don't drop the keypad
 
 // Keep Next sitting on top of the keypad, and remember its height so it gets there straight away.
 const vv = window.visualViewport;
@@ -252,6 +271,73 @@ document.addEventListener('visibilitychange', () => { // opened again on another
   if (document.hidden || seen === ymd(new Date())) return;
   seen = ymd(new Date()); if ($('install').hidden) { route(null); history.replaceState(null, ''); }
 });
+
+// ---------- changing a day: its exercises, their order and its muscle groups
+let editing = false, edit = null; // edit: { what: 'add' | 'groups' | an exercise, kind }
+const KINDS = { kg: 'Weight', reps: 'Reps only', bw: 'Bodyweight' }, kindOf = e => e.bw ? 'bw' : e.kg ? 'kg' : 'reps';
+function savePlan() {
+  S.plan = Object.fromEntries(PLAN.map((p, i) => [i, dayOf(p)]).filter(([i, p]) => JSON.stringify(p) !== START[i]));
+  settle(); return keep();
+}
+function drawEdit() {
+  const p = PLAN[day], groups = h('button', 'row weekday', h('span', '', h('b', '', 'Muscle groups'), h('small', '', p.g || 'None')), arrow());
+  groups.onclick = () => openEdit('groups');
+  const add = h('button', 'row', h('span', '', 'Add exercise')); add.onclick = () => openEdit('add');
+  const list = h('div', 'panel', ...p.ex.map((e, i) => {
+    const pick = h('button', 'pick', h('span', '', e.n), h('i', '', KINDS[kindOf(e)])), up = h('button', 'up', arrow());
+    pick.onclick = () => openEdit(e);
+    up.disabled = !i; up.setAttribute('aria-label', `Move ${e.n} up`);
+    up.onclick = () => { p.ex.splice(i - 1, 0, ...p.ex.splice(i, 1)); savePlan(); drawDay(); $('day-body').querySelectorAll('.up')[i - 1].focus({ preventScroll: true }); };
+    return h('div', 'row edit', pick, up);
+  }), add);
+  list.style.setProperty('--n', p.ex.length + 2);
+  $('day-body').replaceChildren(h('div', 'panel', groups), list);
+}
+function openEdit(what) {
+  const e = typeof what === 'object' ? what : null, input = $('edit-name');
+  edit = { what, kind: e ? kindOf(e) : 'kg' };
+  $('edit-t').textContent = e ? 'Edit exercise' : what === 'add' ? 'Add exercise' : 'Muscle groups';
+  input.value = e ? e.n : what === 'groups' ? PLAN[day].g : ''; input.maxLength = what === 'groups' ? 48 : Math.max(NAME, input.value.length);
+  input.placeholder = what === 'groups' ? 'Back, triceps' : 'Exercise name'; input.setAttribute('aria-label', input.placeholder);
+  $('edit-kinds').hidden = what === 'groups'; $('edit-remove').hidden = !e;
+  $('edit-save').textContent = what === 'add' ? 'Add' : 'Save'; $('edit-close').textContent = what === 'add' ? 'Done' : 'Cancel';
+  $('edit-note').textContent = e ? 'A new name keeps its history. If it’s a different exercise, add it as a new one.' : '';
+  drawKinds(); if (!$('edit').open) $('edit').showModal();
+  if (what === 'add') input.focus(); // same tap, so iOS opens the keyboard
+}
+function drawKinds() {
+  $('edit-kinds').replaceChildren(...Object.entries(KINDS).map(([k, t]) => {
+    const b = h('button', 'chip', t); b.setAttribute('aria-pressed', k === edit.kind);
+    b.onmousedown = ev => ev.preventDefault(); b.onclick = () => { edit.kind = k; edit.picked = true; drawKinds(); }; return b;
+  }));
+}
+function saveEdit() {
+  const p = PLAN[day], what = edit.what, v = neat($('edit-name').value), low = v.toLowerCase(), say = t => $('edit-note').textContent = t;
+  if (what === 'groups') { p.g = v; savePlan(); $('edit').close(); return drawDay(); }
+  if (!usable(v)) return say(v ? 'That name can’t be used.' : 'Type a name first.');
+  if (p.ex.some(e => e !== what && e.n.toLowerCase() === low)) return say(`${v} is already on ${p.d}.`);
+  // The same exercise on two days shares one name, one history and one way of logging it.
+  const known = [...PLAN.flatMap(q => q.ex.map(e => e.n)), ...Object.values(S.workouts).flatMap(w => Object.keys(w.ex))].find(n => n !== what.n && n.toLowerCase() === low);
+  const n = known ?? v, was = what.n, twin = PLAN.flatMap(q => q.ex).find(e => e !== what && e.n === n), kind = twin && !edit.picked ? kindOf(twin) : edit.kind;
+  if (what === 'add') { if (p.ex.length >= 30) return say('That’s the most one day can hold.'); p.ex.push({ ...kg(n) }); }
+  else if (known) what.n = n;
+  else if (n !== was) {
+    for (const q of PLAN) for (const e of q.ex) if (e.n === was) e.n = n;
+    for (const w of Object.values(S.workouts)) if (w.ex[was]) { w.ex[n] = w.ex[was]; delete w.ex[was]; }
+  }
+  for (const q of PLAN) for (const e of q.ex) if (e.n === n) { e.kg = kind !== 'reps'; e.bw = kind === 'bw'; }
+  if (!savePlan()) return;
+  drawDay();
+  if (what !== 'add') return $('edit').close();
+  edit = { what, kind: 'kg' }; drawKinds(); $('edit-name').value = ''; $('edit-name').focus(); say(`${n} added.`); // stay open, ready for the next one
+}
+$('day-edit').onclick = () => { editing = !editing; drawDay(); $('day-scroll').scrollTop = 0; };
+$('edit-save').onclick = saveEdit;
+$('edit-save').addEventListener('mousedown', e => e.preventDefault());
+$('edit-name').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveEdit(); } };
+$('edit-remove').onclick = () => { const p = PLAN[day]; p.ex = p.ex.filter(e => e !== edit.what); savePlan(); $('edit').close(); drawDay(); };
+$('edit-close').onclick = () => $('edit').close();
+$('edit').onclick = e => { if (e.target === $('edit')) $('edit').close(); };
 
 // ---------- points and levels, all worked out from the workouts themselves
 const need = l => 250 * l * (l - 1); // points to reach a level: 500, 1,500, 3,000, 5,000...
@@ -296,10 +382,11 @@ function block() {
   let from = '';
   for (const m of [...all.map(monday).filter(m => m < now), now]) if (!from || daysTo(from, m) >= 28) from = m;
   const weekOf = m => Math.floor(daysTo(from, m) / 7), seen = new Set();
-  const lifts = PLAN.flatMap((p, day) => p.ex.filter(e => e.kg && !seen.has(e.n) && seen.add(e.n)).map(({ n }) => {
-    const logs = all.flatMap(w => { const sets = w.ex.find(e => e.n === n)?.sets, top = sets ? num(best(sets).w) : 0; return top ? [{ week: weekOf(monday(w)), sets, top }] : []; });
+  const lifts = PLAN.flatMap((p, day) => p.ex.filter(e => e.kg && !seen.has(e.n) && seen.add(e.n)).map(ex => {
+    const n = ex.n;
+    const logs = all.flatMap(w => { const sets = w.ex.find(e => e.n === n)?.sets, top = sets ? num(best(sets).w) : 0; return top || (sets && ex.bw) ? [{ week: weekOf(monday(w)), sets, top }] : []; });
     const inside = logs.filter(l => l.week >= 0 && l.week < 4), last = logs.at(-1), base = logs.filter(l => l.week < 0).at(-1)?.top ?? inside[0]?.top ?? 0;
-    return { n, day, base, last, up: Math.max(0, (inside.at(-1)?.top ?? 0) - base), ready: !!last && ready(last.sets), weeks: [0, 1, 2, 3].map(i => Math.max(0, ...inside.filter(l => l.week === i).map(l => l.top))) };
+    return { n, day, base, last, up: Math.max(0, (inside.at(-1)?.top ?? 0) - base), bw: ex.bw, ready: !!last && ready(last.sets, ex), weeks: [0, 1, 2, 3].map(i => { const t = inside.filter(l => l.week === i).map(l => l.top); return t.length ? Math.max(...t) : null; }) };
   }));
   return { from, week: weekOf(now), lifts, trained: [0, 1, 2, 3].map(i => all.some(w => weekOf(monday(w)) === i)) };
 }
@@ -321,9 +408,9 @@ function drawFour() {
       let before = l.base;
       return h('div', 'lift', h('b', '', l.n), h('span', 'state', l.up ? h('span', 'gain', `+${show(l.up)} kg`) : null, h('span', l.ready ? 'go' : '', state)),
         h('span', 'tiles', ...l.weeks.map((w, i) => {
-          const t = h('i', [i === b.week && 'now', w > before && 'more', !w && 'none'].filter(Boolean).join(' '), w ? show(w) : i < b.week ? '–' : '');
-          t.setAttribute('role', 'img'); t.setAttribute('aria-label', `Week ${i + 1}: ${w ? show(w) + ' kg' : i > b.week ? 'to come' : 'nothing logged'}`);
-          if (w) before = w; return t;
+          const none = w === null, t = h('i', [i === b.week && 'now', !none && w > before && 'more', none && 'none'].filter(Boolean).join(' '), none ? i < b.week ? '–' : '' : l.bw ? w ? '+' + show(w) : 'BW' : show(w));
+          t.setAttribute('role', 'img'); t.setAttribute('aria-label', `Week ${i + 1}: ${none ? i > b.week ? 'to come' : 'nothing logged' : l.bw && !w ? 'bodyweight' : show(w) + (l.bw ? ' kg added' : ' kg')}`);
+          if (!none) before = w; return t;
         })));
     }))] : [];
   }));
@@ -348,7 +435,7 @@ function past() { // newest first, each exercise with what it beat the time befo
 }
 const dated = (d, o) => d.toLocaleDateString('en-IE', { ...o, ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
 function entry(tag, title, e) {
-  return h(tag, 'entry', h('b', '', title), e.g ? h('span', 'gain', e.g.t) : null, h('span', 'did', ...e.sets.map(score)));
+  return h(tag, 'entry', h('b', '', title), e.g ? h('span', 'gain', e.g.t) : null, h('span', 'did', ...e.sets.map(s => score(s, e.n))));
 }
 function drawPast() {
   const all = past(), names = [...new Set([...PLAN.flatMap(p => p.ex.map(e => e.n)), ...all.flatMap(w => w.ex.map(e => e.n))])].filter(n => all.some(w => w.ex.some(e => e.n === n)));
@@ -373,7 +460,7 @@ $('past-back').onclick = () => history.back();
 
 // ---------- backup
 let tt = 0;
-function toast(m) { if ($('backup').open) { $('backup-when').textContent = m; return; } const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 3500); }
+function toast(m) { if ($('edit').open) { $('edit-note').textContent = m; return; } if ($('backup').open) { $('backup-when').textContent = m; return; } const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 3500); }
 const many = n => `${n} workout${n === 1 ? '' : 's'}`;
 $('open-backup').onclick = () => {
   const n = Object.keys(S.workouts).length;
@@ -383,7 +470,7 @@ $('open-backup').onclick = () => {
 $('close-backup').onclick = () => $('backup').close();
 $('backup').onclick = e => { if (e.target === $('backup')) $('backup').close(); };
 $('do-backup').onclick = async () => {
-  const file = new File([JSON.stringify({ app: 'workout', workouts: S.workouts }, null, 1)], `workout-backup-${ymd(new Date())}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify({ app: 'workout', workouts: S.workouts, plan: S.plan }, null, 1)], `workout-backup-${ymd(new Date())}.json`, { type: 'application/json' });
   try {
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
     else { const a = h('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
@@ -393,12 +480,14 @@ $('do-backup').onclick = async () => {
 $('do-restore').onclick = () => $('file').click();
 $('file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  let got; try { const j = JSON.parse(await f.text()); got = j?.app === 'workout' ? tidy(j.workouts) : null; } catch {}
+  let got, plan = {}; try { const j = JSON.parse(await f.text()); if (j?.app === 'workout') { got = tidy(j.workouts); plan = tidyPlan(j.plan); } } catch {}
   if (!got) return toast('That isn’t a workout backup.');
   const add = Object.keys(got).filter(id => !S.workouts[id]); // never overwrites what's on the phone
   for (const id of add) S.workouts[id] = got[id];
-  if (!keep()) return;
-  $('backup').close(); drawPast(); toast(add.length ? `${many(add.length)} restored.` : 'Everything in that backup is already here.');
+  const days = Object.entries(plan).filter(([i]) => !S.plan[i]); // the same goes for days you've already edited here
+  usePlan(Object.fromEntries(days));
+  if (!savePlan()) return;
+  $('backup').close(); drawPast(); toast(add.length ? `${many(add.length)} restored.` : days.length ? 'Your exercises are restored.' : 'Everything in that backup is already here.');
 };
 
 // ---------- start. In Safari on an iPhone, ask for the Home Screen first: the two don't share saved workouts.

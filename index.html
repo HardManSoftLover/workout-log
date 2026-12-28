@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workout</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=overlays-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' data:;manifest-src 'self';connect-src 'self';worker-src 'self';base-uri 'none';form-action 'none'">
+<meta name="description" content="A simple gym log. Tap an exercise, type the weight and reps, move on.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Workout">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="day" class="screen" hidden>
+  <header class="top"><div><h1 id="day-name"></h1><p id="day-groups"></p></div>
+    <button class="chip round" id="open-backup" aria-label="Back up or restore"><svg viewBox="0 0 20 22" aria-hidden="true"><path d="M10 14V2M5.500 6L10 1.500 14.500 6M6 9.500H4.500a2 2 0 0 0-2 2V18.500a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V11.500a2 2 0 0 0-2-2H14"/></svg></button></header>
+  <div class="scroll" id="day-body"></div>
+  <nav class="week chrome" id="week" aria-label="Day"></nav>
+</main>
+<main id="log" class="screen" hidden>
+  <header class="bar"><button class="chip" id="back"><svg viewBox="0 0 9 16" aria-hidden="true"><path d="M8 1L1 8l7 7"/></svg><span id="back-to"></span></button><button class="chip" id="add-set">Add set</button></header>
+  <div class="scroll" id="log-body"><h2 id="ex-name"></h2><p class="last" id="ex-last"></p><div class="panel" id="sets"></div></div>
+  <button class="next" id="next"></button>
+</main>
+<main id="install" class="screen" hidden>
+  <h1>Workout</h1>
+  <p>Add this to your Home Screen before you log anything. It then opens like any other app, even with no signal.</p>
+  <ol class="panel"><li>Tap Share, or ••• and then Share</li><li>Tap Add to Home Screen</li><li>Open Workout from your Home Screen</li></ol>
+</main>
+<dialog id="backup" aria-labelledby="backup-t">
+  <h2 id="backup-t" tabindex="-1" autofocus>Backup</h2>
+  <p>Your workouts are stored only on this phone. If you delete the app, they go with it.</p>
+  <p id="backup-when" role="status"></p>
+  <button class="next" id="do-backup">Save a backup</button>
+  <button class="chip wide" id="do-restore">Restore a backup</button>
+  <button class="text" id="close-backup">Close</button>
+  <input type="file" id="file" accept=".json,application/json,text/plain" hidden>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

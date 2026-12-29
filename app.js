@@ -1,10 +1,10 @@
 'use strict';
 {
 // ---------- the starting plan, Monday first. Days edited in the app are saved on the phone and replace these.
-// kg() is logged as weight and reps, reps() as reps only, and bw() as bodyweight, plus any weight added.
+// kg() is logged as weight and reps, reps() as reps only, bw() as bodyweight plus any weight added, and time() as seconds held.
 // GOAL: this many reps on every set means the weight is ready to go up.
 const SETS = 2, GOAL = 8, KEY = 'workout-v1';
-const kg = n => ({ n, kg: true, bw: false }), reps = n => ({ n, kg: false, bw: false }), bw = n => ({ n, kg: true, bw: true });
+const kg = n => ({ n, kg: true, bw: false, time: false }), reps = n => ({ ...kg(n), kg: false }), bw = n => ({ ...kg(n), bw: true }), time = n => ({ ...reps(n), time: true });
 const PLAN = [
   { d: 'Monday', g: 'Chest, shoulders, biceps, abs', ex: [kg('Incline DB press'), kg('Machine chest fly'), kg('DB overhead press'), kg('DB lateral raise'), kg('DB incline curl'), kg('Hammer curl'), reps('Leg raise'), kg('Crunch')] },
   { d: 'Tuesday', g: 'Back, triceps, lower back', ex: [] },
@@ -20,7 +20,7 @@ const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const idFor = day => { const d = new Date(); return ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() - today())) + '/' + day; };
 
-// ---------- storage: { workouts: { "<Monday's date>/<day>": { day, at, ex: { name: [{ w, r }] } } }, backup }. Weight '0' is bodyweight, '' is none given.
+// ---------- storage: { workouts: { "<Monday's date>/<day>": { day, at, ex: { name: [{ w, r }] } } }, backup }. Weight '0' is bodyweight, '' is none given. A set with t was timed, and its r is seconds.
 const clean = (v, whole) => {
   let s = String(v ?? '').replace(',', '.').replace(whole ? /\D/g : /[^\d.]/g, '');
   if (!whole) { const [a, ...b] = s.split('.'); s = b.length ? a + '.' + b.join('').slice(0, 2) : a; }
@@ -31,19 +31,19 @@ const tidy = raw => {
   for (const [id, w] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
     if (!/^\d{4}-\d\d-\d\d\/[0-6]$/.test(id) || !w || typeof w.ex !== 'object' || !w.ex) continue;
     const ex = {};
-    for (const [n, sets] of Object.entries(w.ex)) if (Array.isArray(sets)) ex[n.slice(0, 80)] = sets.slice(0, 20).map(s => ({ w: clean(s?.w), r: clean(s?.r, true) }));
+    for (const [n, sets] of Object.entries(w.ex)) if (Array.isArray(sets)) ex[n.slice(0, 80)] = sets.slice(0, 20).map(s => ({ w: clean(s?.w), r: clean(s?.r, true), ...(s?.t ? { t: 1 } : {}) }));
     const day = +id.slice(-1), plan = PLAN[day].ex;
-    out[id] = { day, at: Number(w.at) || 0, all: typeof w.all === 'boolean' ? w.all : plan.length > 0 && plan.every(e => ex[e.n]?.filter(s => s.r > 0).length >= SETS), ex };
+    out[id] = { day, at: Number(w.at) || 0, all: typeof w.all === 'boolean' ? w.all : plan.length > 0 && plan.every(e => ex[e.n]?.some(s => s.r > 0)), ex };
   }
   return out;
 };
 const NAME = 32, neat = v => String(v ?? '').replace(/\s+/g, ' ').trim(), usable = n => n && !(n in {});
-const dayOf = p => ({ g: p.g, ex: p.ex.map(({ n, kg, bw }) => ({ n, kg, bw })) }), START = PLAN.map(p => JSON.stringify(dayOf(p)));
+const dayOf = p => ({ g: p.g, ex: p.ex.map(({ n, kg, bw, time }) => ({ n, kg, bw, time })) }), START = PLAN.map(p => JSON.stringify(dayOf(p)));
 const tidyPlan = raw => { // only the days changed in the app: { "<day>": { g, ex } }
   const out = {};
   for (let i = 0; i < 7; i++) {
     const p = raw?.[i], had = new Set(); if (PLAN[i].rest || !Array.isArray(p?.ex)) continue;
-    out[i] = { g: neat(p.g).slice(0, 48), ex: p.ex.slice(0, 30).map(e => ({ n: neat(e?.n).slice(0, 80), kg: e?.kg !== false, bw: e?.bw === true })).filter(e => usable(e.n) && !had.has(e.n.toLowerCase()) && had.add(e.n.toLowerCase())) };
+    out[i] = { g: neat(p.g).slice(0, 48), ex: p.ex.slice(0, 30).map(e => ({ n: neat(e?.n).slice(0, 80), kg: e?.kg !== false, bw: e?.bw === true, time: e?.time === true })).filter(e => usable(e.n) && !had.has(e.n.toLowerCase()) && had.add(e.n.toLowerCase())) };
   }
   return out;
 };
@@ -59,23 +59,23 @@ function keep() {
 
 // ---------- reading the log
 function settle() { // whether this week's workouts are finished, going by the plan as it is now
-  PLAN.forEach((p, i) => { const w = S.workouts[idFor(i)]; if (w) w.all = p.ex.length > 0 && p.ex.every(e => (w.ex[e.n] ?? []).filter(did).length >= SETS); });
+  PLAN.forEach((p, i) => { const w = S.workouts[idFor(i)]; if (w) w.all = p.ex.length > 0 && p.ex.every(e => w.ex[e.n]?.some(did)); });
 }
 const num = v => parseFloat(v) || 0;
 const did = s => num(s?.r) > 0;
 settle();
 const setsOf = n => S.workouts[wid]?.ex[n] ?? [];
-const finished = n => setsOf(n).filter(did).length >= SETS;
+const finished = n => setsOf(n).some(did); // one set is enough
 const lastOf = n => Object.entries(S.workouts).filter(([id, w]) => id < wid && w.ex[n]?.some(did)).sort((a, b) => a[0] < b[0] ? 1 : -1)[0]?.[1].ex[n].filter(did) ?? [];
 const best = sets => sets.filter(did).sort((a, b) => num(b.w) - num(a.w) || num(b.r) - num(a.r))[0];
-const ready = (sets, e) => sets.length >= SETS && sets.every(s => (e.bw || num(s.w) > 0) && num(s.r) >= GOAL);
+const ready = (sets, e) => sets.length > 0 && sets.every(s => (e.bw || num(s.w) > 0) && num(s.r) >= GOAL);
 const isBw = n => PLAN.some(p => p.ex.some(e => e.bw && e.n === n));
 const show = v => String(+(+v).toFixed(2));
 function gain(now, then, unit) { // what you beat last time by, if you did
-  if (!did(now) || !did(then) || !now.w !== !then.w) return null; // a weight against no weight isn't a fair comparison
+  if (!did(now) || !did(then) || !now.w !== !then.w || !now.t !== !then.t) return null; // weight against no weight, or seconds against reps, isn't a fair comparison
   const w = num(now.w) - num(then.w), r = num(now.r) - num(then.r);
   if (w > 0) return { on: 'w', t: '+' + show(w) + (unit ? ' kg' : '') };
-  if (w === 0 && r > 0) return { on: 'r', t: '+' + r + (unit ? r === 1 ? ' rep' : ' reps' : '') };
+  if (w === 0 && r > 0) return { on: 'r', t: '+' + r + (unit ? now.t ? ' s' : r === 1 ? ' rep' : ' reps' : '') };
   return null;
 }
 
@@ -83,7 +83,7 @@ function gain(now, then, unit) { // what you beat last time by, if you did
 const h = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
 const arrow = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 8 14'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', 'M1 1l6 6-6 6'); s.append(p); return s; };
 const load = (w, n) => isBw(n) ? num(w) ? 'BW+' + show(w) : 'BW' : num(w) ? show(w) : '';
-const score = (s, n) => { const w = load(s.w, n); return w ? h('span', '', w, h('span', 'x', '×'), show(s.r)) : h('span', '', show(s.r)); };
+const score = (s, n) => { if (s.t) return h('span', '', show(s.r) + ' s'); const w = load(s.w, n); return w ? h('span', '', w, h('span', 'x', '×'), show(s.r)) : h('span', '', show(s.r)); };
 let day = today(), wid = idFor(day), seen = ymd(new Date()), at = -1; // at: the open exercise, or -1
 
 function tint(full) {
@@ -100,8 +100,8 @@ function drawDay() {
   if (editing) return drawEdit();
   const runs = [];
   p.ex.forEach((e, i) => {
-    const sets = setsOf(e.n), n = sets.filter(did).length, ok = finished(e.n), top = best(sets), g = ok && gain(top, best(lastOf(e.n)), true);
-    const row = h('button', 'row', h('span', '', e.n), ok ? h('span', 'val', g ? h('span', 'gain', g.t) : null, score(top, e.n)) : h('span', 'val', n ? h('i', '', `${n} of ${SETS} sets`) : e.kg && ready(lastOf(e.n), e) ? h('i', '', 'Add weight') : null, arrow()));
+    const ok = finished(e.n), top = best(setsOf(e.n)), g = ok && gain(top, best(lastOf(e.n)), true);
+    const row = h('button', 'row', h('span', '', e.n), ok ? h('span', 'val', g ? h('span', 'gain', g.t) : null, score(top, e.n)) : h('span', 'val', e.kg && ready(lastOf(e.n), e) ? h('i', '', 'Add weight') : null, arrow()));
     row.onclick = () => open(i);
     if (runs.at(-1)?.ok !== ok) runs.push({ ok, el: h('div', ok ? 'run done' : 'run') });
     runs.at(-1).el.append(row);
@@ -123,7 +123,7 @@ function drawHome() {
   $('home-date').textContent = dated(new Date(), { day: 'numeric', month: 'long' }); $('home-day').textContent = PLAN[today()].d;
   const logged = past(), runs = [];
   PLAN.forEach((p, i) => {
-    const w = logged.find(w => w.id === idFor(i)), ok = !!S.workouts[idFor(i)]?.all, n = w ? w.ex.filter(e => e.sets.length >= SETS).length : 0;
+    const w = logged.find(w => w.id === idFor(i)), ok = !!S.workouts[idFor(i)]?.all, n = w ? p.ex.filter(e => w.ex.some(x => x.n === e.n)).length : 0;
     const row = h(p.rest ? 'div' : 'button', 'row weekday', h('span', '', h('b', '', p.d), h('small', '', w && !ok ? `${n} of ${p.ex.length} done` : p.g)),
       h('span', i === today() ? 'when now' : 'when', dateOf(i).toLocaleDateString('en-IE', { day: 'numeric', month: 'short' })));
     if (i === today()) row.setAttribute('aria-current', 'date');
@@ -158,7 +158,7 @@ const count = () => Math.max(SETS, setsOf(cur().n).length);
 // The grey number: what you did last time, moved along if you changed the weight today.
 function hint(i, k) {
   const L = lastOf(cur().n), T = setsOf(cur().n), prev = T[i - 1];
-  if (k === 'r') return L[i]?.r ?? '';
+  if (k === 'r') return !L[i]?.t === !cur().time ? L[i]?.r ?? '' : '';
   if (i && prev?.w && (!L[i] || L[i].w === L[i - 1]?.w)) return prev.w;
   return L[i]?.w || (cur().bw ? '0' : '');
 }
@@ -166,20 +166,21 @@ function paint() {
   const e = cur(), T = setsOf(e.n), L = lastOf(e.n), n = count();
   for (let i = 0; i < Math.max(n, rows.length); i++) {
     const row = rowAt(i), s = T[i] ?? { w: '', r: '' }, g = gain(s, L[i]);
-    row.el.hidden = i >= n; row.el.classList.toggle('bw', !e.kg); row.w.box.hidden = !e.kg;
+    row.el.hidden = i >= n; row.el.classList.toggle('bw', !e.kg); row.el.classList.toggle('run', run?.i === i); row.w.box.hidden = !e.kg;
     if (i >= n) continue;
     for (const k of ['w', 'r']) {
-      const f = row[k], as = v => k === 'w' && e.bw && v && !num(v) ? 'BW' : v, v = as(s[k]), on = document.activeElement === f.input, p = as(hint(i, k)) || (on ? '' : '–');
+      const f = row[k], live = run?.i === i && k === 'r', as = v => k === 'w' && e.bw && v && !num(v) ? 'BW' : v, v = live ? held() : as(s[k]), on = document.activeElement === f.input, p = as(hint(i, k)) || (on ? '' : '–');
       if (f.input.value !== v) f.input.value = v;
-      f.unit.hidden = (v || p) === 'BW'; f.input.placeholder = p; f.ghost.textContent = v || p || ' ';
-      f.input.setAttribute('aria-label', `Set ${i + 1}, ${k === 'w' ? e.bw ? 'added weight in kg, or bodyweight' : 'weight in kg' : 'reps'}`);
+      f.unit.hidden = (v || p) === 'BW'; if (k === 'r') f.unit.textContent = e.time ? 'sec' : 'reps'; f.input.disabled = !!run; f.input.placeholder = p; f.ghost.textContent = v || p || ' ';
+      f.input.setAttribute('aria-label', `Set ${i + 1}, ${k === 'w' ? e.bw ? 'added weight in kg, or bodyweight' : 'weight in kg' : e.time ? 'seconds held' : 'reps'}`);
       f.box.classList.toggle('long', (v || p).length > 3); f.box.classList.toggle('longer', (v || p).length > 4); f.box.classList.toggle('none', !v && p === '–');
       f.badge.textContent = g?.on === k ? g.t : ''; f.badge.hidden = g?.on !== k;
     }
   }
   drawPoints();
-  const l = focused(), end = l && l.i === n - 1 && l.k === 'r', to = following();
-  $('next').textContent = end || (!l && finished(e.n)) ? to < 0 ? 'Done' : `Next: ${PLAN[day].ex[to].n}` : 'Next';
+  const l = focused(), o = firstOpen(), to = following(), spare = skippable() > 0;
+  $('skip').hidden = !spare; $('skip').textContent = `Skip set ${skippable() + 1}`;
+  $('next').textContent = run ? 'Stop' : !l && o ? e.time ? `Start set ${o[0] + 1}` : 'Next' : spare || (l && !(l.i === n - 1 && l.k === 'r')) ? 'Next' : to < 0 ? 'Done' : `Next: ${PLAN[day].ex[to].n}`;
 }
 function drawLog() {
   const e = cur(), L = lastOf(e.n);
@@ -193,7 +194,7 @@ const focused = () => { for (let i = 0; i < rows.length; i++) for (const k of ['
 function put(i, k, v) {
   const n = cur().n, w = S.workouts[wid] ??= { day, at: Date.now(), all: false, ex: {} }, sets = w.ex[n] ??= [];
   while (sets.length <= i) sets.push({ w: '', r: '' });
-  sets[i][k] = v;
+  sets[i][k] = v; if (cur().time) sets[i].t = 1; else delete sets[i].t;
   if (k === 'r' && v && cur().kg && !sets[i].w) sets[i].w = hint(i, 'w'); // reps typed straight away: keep the grey weight
   settle(); keep();
 }
@@ -210,16 +211,45 @@ function following() { // the next exercise that still needs doing, wrapping rou
   return -1;
 }
 function next() {
-  const l = focused();
-  if (!l) { const o = !finished(cur().n) && firstOpen(); if (o) return go(...o); }
+  const l = focused(), o = firstOpen();
+  if (run) { stop(true); return paint(); }
+  if (!l) { if (o) return cur().time ? start(o[0]) : go(...o); }
   else {
     if (!setsOf(cur().n)[l.i]?.[l.k] && hint(l.i, l.k)) put(l.i, l.k, hint(l.i, l.k)); // Next on a grey number keeps it
     if (l.k === 'w') return go(l.i, 'r');
     if (l.i < count() - 1) return go(l.i + 1, cur().kg ? 'w' : 'r');
   }
+  onward();
+}
+function onward() { // to the next exercise, or back to the day if that was the last
   const to = following();
   if (to < 0) { document.activeElement?.blur(); history.back(); return; }
-  trim(); at = to; history.replaceState({ s: 'log', day, at }, ''); drawLog(); const o = firstOpen(); if (o) go(...o);
+  trim(); at = to; history.replaceState({ s: 'log', day, at }, ''); drawLog(); begin();
+}
+function begin() { // same tap, so iOS opens the keypad; a timed exercise shows Start instead
+  const o = firstOpen();
+  if (o && !cur().time) go(...o); else document.activeElement?.blur();
+}
+function skippable() { // the set you're on, if an earlier one is done and this one isn't; otherwise -1
+  const T = setsOf(cur().n), i = focused()?.i ?? firstOpen()?.[0] ?? 0;
+  return !run && i > 0 && !did(T[i]) && T.slice(0, i).some(did) ? i : -1;
+}
+function skip() { S.workouts[wid].ex[cur().n] = setsOf(cur().n).filter(did); keep(); onward(); }
+
+// The timer for holds. It goes by the clock, so it stays right if the screen locks.
+let run = null; // { i: the set, from: when it started }
+const held = () => String(Math.min(999, Math.floor((Date.now() - run.from) / 1000)));
+function start(i) {
+  document.activeElement?.blur();
+  run = { i, from: Date.now(), tick: setInterval(() => { const f = rows[i].r; f.input.value = f.ghost.textContent = held(); }, 100) };
+  navigator.wakeLock?.request('screen').then(l => { if (run) run.lock = l; else l.release(); }).catch(() => {}); // keep the screen on, where the phone allows it
+  paint(); rows[i].el.scrollIntoView({ block: 'nearest' });
+}
+function stop(save) {
+  if (!run) return;
+  const { i, tick, lock } = run, s = held();
+  clearInterval(tick); lock?.release().catch(() => {}); run = null;
+  if (save && s > 0) put(i, 'r', s);
 }
 function trim() { // drop sets that were added but never filled in
   const sets = S.workouts[wid]?.ex[cur().n]; if (!sets) return;
@@ -231,7 +261,7 @@ function trim() { // drop sets that were added but never filled in
 
 // ---------- moving between screens
 function route(to) { // to: { s: 'day' | 'log' | 'four' | 'past', day, at }, or nothing for home
-  if (at >= 0) { trim(); document.activeElement?.blur(); at = -1; }
+  if (at >= 0) { stop(false); trim(); document.activeElement?.blur(); at = -1; }
   if ($('edit').open) $('edit').close();
   editing = false;
   const s = to?.s === 'log' && !PLAN[to.day].ex[to.at] ? 'day' : to?.s ?? 'home';
@@ -244,15 +274,14 @@ function route(to) { // to: { s: 'day' | 'log' | 'four' | 'past', day, at }, or 
   else { at = to.at; shownPts = standing().now; tint(false); drawLog(); }
 }
 function open(i) {
-  history.pushState({ s: 'log', day, at: i }, ''); route(history.state);
-  const o = !finished(cur().n) && firstOpen(); if (o) go(...o); // same tap, so iOS opens the keypad
+  history.pushState({ s: 'log', day, at: i }, ''); route(history.state); begin();
 }
 addEventListener('popstate', e => route(e.state));
 $('day-back').onclick = () => history.back();
 $('back').onclick = () => history.back();
 $('bodyweight').onclick = () => { const i = focused()?.i ?? firstOpen()?.[0] ?? 0; put(i, 'w', '0'); go(i, 'r'); paint(); }; // no added weight on this set
-$('next').onclick = next;
-for (const b of ['next', 'bodyweight']) $(b).addEventListener('mousedown', e => e.preventDefault()); // don't drop the keypad
+$('next').onclick = next; $('skip').onclick = skip;
+for (const b of ['next', 'skip', 'bodyweight']) $(b).addEventListener('mousedown', e => e.preventDefault()); // don't drop the keypad
 
 // Keep Next sitting on top of the keypad, and remember its height so it gets there straight away.
 const vv = window.visualViewport;
@@ -274,7 +303,7 @@ document.addEventListener('visibilitychange', () => { // opened again on another
 
 // ---------- changing a day: its exercises, their order and its muscle groups
 let editing = false, edit = null; // edit: { what: 'add' | 'groups' | an exercise, kind }
-const KINDS = { kg: 'Weight', reps: 'Reps only', bw: 'Bodyweight' }, kindOf = e => e.bw ? 'bw' : e.kg ? 'kg' : 'reps';
+const KINDS = { kg: 'Weight', reps: 'Reps only', bw: 'Bodyweight', time: 'Time' }, kindOf = e => e.time ? 'time' : e.bw ? 'bw' : e.kg ? 'kg' : 'reps';
 function savePlan() {
   S.plan = Object.fromEntries(PLAN.map((p, i) => [i, dayOf(p)]).filter(([i, p]) => JSON.stringify(p) !== START[i]));
   settle(); return keep();
@@ -325,7 +354,7 @@ function saveEdit() {
     for (const q of PLAN) for (const e of q.ex) if (e.n === was) e.n = n;
     for (const w of Object.values(S.workouts)) if (w.ex[was]) { w.ex[n] = w.ex[was]; delete w.ex[was]; }
   }
-  for (const q of PLAN) for (const e of q.ex) if (e.n === n) { e.kg = kind !== 'reps'; e.bw = kind === 'bw'; }
+  for (const q of PLAN) for (const e of q.ex) if (e.n === n) { e.kg = kind === 'kg' || kind === 'bw'; e.bw = kind === 'bw'; e.time = kind === 'time'; }
   if (!savePlan()) return;
   drawDay();
   if (what !== 'add') return $('edit').close();
@@ -403,8 +432,8 @@ function drawFour() {
   $('four-list').replaceChildren(...PLAN.flatMap((p, day) => {
     const lifts = b.lifts.filter(l => l.day === day);
     return lifts.length ? [h('h2', 'date', p.d), h('div', 'panel', ...lifts.map(l => {
-      const low = l.last && Math.min(...l.last.sets.map(s => num(s.r))), n = l.last?.sets.length ?? 0;
-      const state = !l.last ? 'Not logged yet' : l.ready ? 'Add weight' : n < SETS ? `${n} of ${SETS} sets` : `${low} of ${GOAL} reps`;
+      const low = l.last && Math.min(...l.last.sets.map(s => num(s.r)));
+      const state = !l.last ? 'Not logged yet' : l.ready ? 'Add weight' : `${low} of ${GOAL} reps`;
       let before = l.base;
       return h('div', 'lift', h('b', '', l.n), h('span', 'state', l.up ? h('span', 'gain', `+${show(l.up)} kg`) : null, h('span', l.ready ? 'go' : '', state)),
         h('span', 'tiles', ...l.weeks.map((w, i) => {

@@ -125,6 +125,8 @@ div.weekday{color:var(--mute)}
 .last{font-size:16px;color:var(--mute);padding:5px 25px 14px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .last span+span{margin-left:10px}.last .x{margin:0 2px;opacity:.6}
 #log-body{padding-bottom:28px}
+#nudge{display:flex;align-items:center;gap:10px;min-height:54px;margin:0 18px;font-size:16px;letter-spacing:-.01em;color:var(--mute);border-bottom:1px solid var(--line)}
+#nudge .go{flex:none}
 .set{height:78px;display:grid;grid-template-columns:38px 1.06fr 1fr;padding-right:6px;position:relative;align-items:center;scroll-margin:12px 0}
 .set.bw{grid-template-columns:38px 1fr}
 .set+.set:before{content:"";position:absolute;inset:0 18px auto;height:1px;background:var(--line)}

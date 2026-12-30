@@ -155,10 +155,21 @@ function rowAt(i) {
 const cur = () => PLAN[day].ex[at];
 const count = () => Math.max(SETS, setsOf(cur().n).length);
 
+// Every set hit the target last time, so the weight goes up today: it has to be typed, not carried over in grey.
+const due = () => cur().kg && ready(lastOf(cur().n), cur());
+let nag = false; // Next was tapped before a weight was typed
+function drawNudge() {
+  const e = cur(), on = due(), top = on ? best(lastOf(e.n)).w : '', was = e.bw && !num(top) ? 'bodyweight' : e.bw ? load(top, e.n) : show(top) + ' kg';
+  const up = on && setsOf(e.n).some(s => num(s.w) > num(top));
+  $('nudge').hidden = !on; $('nudge-go').hidden = up || nag;
+  $('nudge-text').textContent = !on ? '' : up ? `Up from ${was}` : nag ? e.bw ? 'Type a weight, or tap Bodyweight' : 'Type a weight first' : `Go heavier than ${was}`;
+}
+
 // The grey number: what you did last time, moved along if you changed the weight today.
 function hint(i, k) {
   const L = lastOf(cur().n), T = setsOf(cur().n), prev = T[i - 1];
   if (k === 'r') return !L[i]?.t === !cur().time ? L[i]?.r ?? '' : '';
+  if (due()) return i && prev?.w ? prev.w : '';
   if (i && prev?.w && (!L[i] || L[i].w === L[i - 1]?.w)) return prev.w;
   return L[i]?.w || (cur().bw ? '0' : '');
 }
@@ -177,7 +188,7 @@ function paint() {
       f.badge.textContent = g?.on === k ? g.t : ''; f.badge.hidden = g?.on !== k;
     }
   }
-  drawPoints();
+  drawPoints(); drawNudge();
   const l = focused(), o = firstOpen(), to = following(), spare = skippable() > 0;
   $('skip').hidden = !spare; $('skip').textContent = `Skip set ${skippable() + 1}`;
   $('next').textContent = run ? 'Stop' : !l && o ? e.time ? `Start set ${o[0] + 1}` : 'Next' : spare || (l && !(l.i === n - 1 && l.k === 'r')) ? 'Next' : to < 0 ? 'Done' : `Next: ${PLAN[day].ex[to].n}`;
@@ -186,7 +197,7 @@ function drawLog() {
   const e = cur(), L = lastOf(e.n);
   $('back-to').textContent = PLAN[day].d; $('ex-name').textContent = e.n; $('bodyweight').hidden = !e.bw;
   $('ex-last').replaceChildren(...L.length ? [h('span', '', 'Last time'), ...L.map(s => score(s, e.n))] : ['First time logging this']);
-  $('log-body').scrollTop = 0; paint();
+  $('log-body').scrollTop = 0; nag = false; paint();
 }
 
 // ---------- typing
@@ -194,8 +205,8 @@ const focused = () => { for (let i = 0; i < rows.length; i++) for (const k of ['
 function put(i, k, v) {
   const n = cur().n, w = S.workouts[wid] ??= { day, at: Date.now(), all: false, ex: {} }, sets = w.ex[n] ??= [];
   while (sets.length <= i) sets.push({ w: '', r: '' });
-  sets[i][k] = v; if (cur().time) sets[i].t = 1; else delete sets[i].t;
-  if (k === 'r' && v && cur().kg && !sets[i].w) sets[i].w = hint(i, 'w'); // reps typed straight away: keep the grey weight
+  sets[i][k] = v; nag = false; if (cur().time) sets[i].t = 1; else delete sets[i].t;
+  if (k === 'r' && v && cur().kg && !sets[i].w) sets[i].w = hint(i, 'w') || (lastOf(n)[i] ?? lastOf(n).at(-1))?.w || ''; // reps typed straight away: keep the last weight
   settle(); keep();
 }
 function type(i, k, input) {
@@ -216,6 +227,7 @@ function next() {
   if (!l) { if (o) return cur().time ? start(o[0]) : go(...o); }
   else {
     if (!setsOf(cur().n)[l.i]?.[l.k] && hint(l.i, l.k)) put(l.i, l.k, hint(l.i, l.k)); // Next on a grey number keeps it
+    if (l.k === 'w' && due() && !setsOf(cur().n)[l.i]?.w) { nag = true; return paint(); }
     if (l.k === 'w') return go(l.i, 'r');
     if (l.i < count() - 1) return go(l.i + 1, cur().kg ? 'w' : 'r');
   }
